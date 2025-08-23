@@ -10,6 +10,7 @@
 - [安装教程](#-安装教程)
 - [快速上手](#-快速上手)
 - [配套APP](#-配套app)
+- [更多要点与实用方法](#-更多要点与实用方法)
 
 ---
 
@@ -141,7 +142,122 @@
 
 ---
 
-## ❓ FAQ (常见问题)
+## 📚 核心与官方文档
+
+- Mihomo (Clash.Meta)：文档与教程 → https://wiki.metacubex.one/
+
+- Sing-Box：官方文档 → https://sing-box.sagernet.org/
+
+提示：本模块在启用/切换核心与网络模式时，会自动为上述配置补全所需字段（如 TUN、tproxy 端口、external-ui 等），并写入日志便于排错。
+
+---
+
+## 🧰 命令行工具与用法
+
+所有命令默认在 Android 终端以 root 执行，路径为：`/data/adb/box/scripts/`
+
+### 1) box.service（核心服务管理）
+
+- 用法：`su -c /data/adb/box/scripts/box.service {start|stop|restart|status|cron|kcron}`
+  - `start`：启动当前核心，并根据 `settings.ini` 自动准备配置（写入 external-controller/external-ui、TUN/TProxy 入站等）
+  - `stop`：停止核心与相关后台任务
+  - `restart`：重启核心（常用于配置变更后生效）
+  - `status`：显示运行状态、PID、端口等信息
+  - `cron`：应用并启动内置定时任务（订阅/GeoX 定时更新等）
+  - `kcron`：停止定时任务
+
+常见示例：
+- 重启服务：`su -c /data/adb/box/scripts/box.service restart`
+- 查看状态：`su -c /data/adb/box/scripts/box.service status`
+
+### 2) box.iptables（透明代理与路由规则）
+
+- 用法：`su -c /data/adb/box/scripts/box.iptables {enable|disable|renew}`
+  - `enable`：根据 `network_mode` 应用透明代理规则
+  - `disable`：清理所有规则并恢复
+  - `renew`：在不改变模式的情况下重置并重新应用规则
+
+- network_mode 行为概览：
+  - `tproxy`：TCP/UDP 走 TProxy（mangle 表），可选 IPv6 同步规则；DNS 53 可由内核或 TProxy 处理（由 `mihomo_dns_forward` 控制）
+  - `redirect`：TCP/UDP（本地）走 Redirect（nat 表），常配合直连 DNS
+  - `mixed`：TCP Redirect + UDP 走 TUN；支持热点转发（`tun_forward`）
+  - `enhance`：TCP Redirect + UDP TProxy，适合更强的兼容与性能组合
+  - `tun`：不走上述透明代理，使用内核 TUN 转发，`box.iptables` 只负责 TUN 转发链路
+
+- 其它要点：
+  - 自动识别内核进程的用户/用户组，用于避免自环流量
+  - 支持 IPv6 开关；未启用时会彻底阻断 IPv6、避免泄漏（必要时自动添加 ip6tables 53/UDP DROP）
+  - 根据 `proxy_mode`（blacklist/whitelist）将 UID/GID 写入相应规则中
+
+常见示例：
+- 应用规则：`su -c /data/adb/box/scripts/box.iptables enable`
+- 重置规则：`su -c /data/adb/box/scripts/box.iptables renew`
+- 清理规则：`su -c /data/adb/box/scripts/box.iptables disable`
+
+### 3) box.tool（更新/维护/优化工具）
+
+- 用法：`su -c /data/adb/box/scripts/box.tool <subcommand> [args...]`
+- 常用子命令：
+  - `geosub`：更新订阅与 GeoX（GeoIP/GeoSite），成功后尝试通过 API 热重载
+  - `geox`：仅更新 GeoX；`subs`：仅更新订阅
+  - `upkernel [name]`：下载/更新指定核心（支持：`sing-box`、`mihomo`、`mihomo_smart`、`xray`、`v2fly`、`hysteria`）
+  - `upkernels [name...]`：批量更新多个核心
+  - `upgeox_all`：一次性更新 GeoIP + GeoSite
+  - `upxui`：更新 Web 前端（yacd/zashboard），并写入到核心目录供面板使用
+  - `upyq` / `upcurl`：下载并更新内置 `yq` 与 `curl`（静态）
+  - `reload`：调用 API 热重载当前核心配置（mihomo/sing-box）
+  - `webroot`：根据当前核心生成本地 Web 面板根目录（并提示访问 URL）
+  - `memcg|cpuset|blkio`：设置 cgroup（内存/CPU 亲和/IO 权重）
+  - `bond0|bond1`：网络参数快速预设（传输队列、MTU、tcp_low_latency）
+  - `check`：快速检查当前核心配置并输出报告
+  - `all`：一键执行常用更新（yq/curl/GeoX/核心/订阅/UI）
+
+常见示例：
+- 更新订阅并热重载：`su -c /data/adb/box/scripts/box.tool geosub`
+- 仅更新 GeoX：`su -c /data/adb/box/scripts/box.tool geox`
+- 更新 sing-box 内核：`su -c /data/adb/box/scripts/box.tool upkernel sing-box`
+- 生成本地 Web 面板：`su -c /data/adb/box/scripts/box.tool webroot`
+- 强化 CPU/IO：`su -c /data/adb/box/scripts/box.tool cpuset`、`blkio`
+
+---
+ 
+ ## 🔎 更多要点与实用方法
+ 
+ 以下要点能帮助你更好地理解与使用 Box：
+ 
+ ### 1) 切换核心与网络模式
+ - 核心选择：在配套 APP 的设置中选择 `mihomo` 或 `sing-box`；命令行可编辑 `settings.ini` 中的核心项（APP 会代管此项）。
+ - 网络模式：通过 APP 或编辑 `settings.ini` 的 `network_mode`（支持：`tproxy`、`redirect`、`mixed`、`enhance`、`tun`）。切换后执行：`box.service restart` 与必要时 `box.iptables renew`。
+ 
+ ### 2) Web UI 面板访问
+ - 执行 `box.tool webroot` 生成本地面板资源；APP 主页提供快捷入口。
+ - Mihomo：确保 `external-controller` 与 `external-ui` 已写入（`box.service start` 会自动补全），常见端口 9090。
+ - Sing-Box：使用第三方面板时通过 `yacd/zashboard` 静态资源访问；若无控制接口，可通过 APP 管理。
+ 
+ ### 3) 日志与排错
+ - 查看状态：`su -c /data/adb/box/scripts/box.service status`
+ - 快速重启：`su -c /data/adb/box/scripts/box.service restart`
+ - 端口检测：`su -c ss -tulpen | grep -E "(9090|789[0-9]|53)"`
+ - 核心日志：在 APP “日志”页查看，或在 `/data/adb/box/run` 目录中查找最新日志文件。
+ - 规则异常时，先 `box.iptables disable` 再 `enable`/`renew` 以重置规则。
+ 
+ ### 4) 订阅与 Geo 数据
+ - 手动更新：`box.tool geosub`（订阅+GeoX）或分别执行 `geox`/`subs`。
+ - 定时任务：`box.service cron` 启用、`kcron` 停用。启用后会按 `settings.ini` 设定的周期更新。
+ - 建议：订阅日更、GeoIP/GeoSite 周更；节点异常先在 Web UI/APP 内切换策略组以验证。
+ 
+ ### 5) DNS、QUIC 与 IPv6
+ - DNS 建议：开启内核 DNS 转发并与网络模式一致；出现污染或泄漏时，可关闭系统 Private DNS、由核心统一接管。
+ - QUIC：如遇视频站点不稳定，可在设置中启用「阻断 QUIC」，避免 UDP/443 绕过。
+ - IPv6：可在设置中开关；关闭时 `box.iptables` 会阻断 IPv6，避免泄漏。
+ 
+ ### 6) 应用分流（黑/白名单）
+ - 在 APP 的“应用”页管理需要走代理或直连的 App 列表。
+ - 高阶：`box.iptables` 会根据 `proxy_mode` 与 UID/GID 生成相应链路，避免核心自环流量。
+ 
+---
+
+ ## ❓ FAQ (常见问题)
 
 **Q1: 我在 GitHub Actions 页面找不到下载链接 (Artifacts)？**
 
